@@ -111,6 +111,12 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Script failed an OP_CHECKSHRINCSVERIFY operation";
         case SCRIPT_ERR_LARGE_ELEMENT:
             return "Stack element over 520 bytes produced or left as the result";
+        case SCRIPT_ERR_BK_SIG_SIZE:
+            return "Invalid bk signature size";
+        case SCRIPT_ERR_BK_SIG_HASHTYPE:
+            return "Invalid bk signature hash type";
+        case SCRIPT_ERR_BK_SIG:
+            return "Invalid bk signature";
         case SCRIPT_ERR_SCHNORR_SIG:
             return "Invalid Schnorr signature";
         case SCRIPT_ERR_TAPROOT_WRONG_CONTROL_SIZE:
