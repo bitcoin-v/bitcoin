@@ -160,6 +160,15 @@ std::string GetOpName(opcodetype opcode)
     // Opcode added by BIP 342 (Tapscript)
     case OP_CHECKSIGADD            : return "OP_CHECKSIGADD";
 
+    // bip-checkshrincs
+    case OP_CHECKSHRINCS           : return "OP_CHECKSHRINCS";
+    case OP_CHECKSHRINCSVERIFY     : return "OP_CHECKSHRINCSVERIFY";
+    case OP_CHECKSHRINCSADD        : return "OP_CHECKSHRINCSADD";
+
+    // bip-tripwire
+    case OP_TRIPSIG                : return "OP_TRIPSIG";
+    case OP_TRIPSHRINCS            : return "OP_TRIPSHRINCS";
+
     case OP_INVALIDOPCODE          : return "OP_INVALIDOPCODE";
 
     } // no default case, so the compiler can warn about missing cases

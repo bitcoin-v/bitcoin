@@ -66,6 +66,33 @@ inline constexpr unsigned int ANNEX_TAG = 0x50;
 // Validation weight per passing signature (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_PER_SIGOP_PASSED{50};
 
+// Validation weight per check with a non-empty signature for bk383 (48-byte)
+// and bk511 (64-byte) keys (bip-bk-tapscript). Each equals the witness bytes
+// one more key adds to an n-of-n script, so such scripts never run out.
+inline constexpr int64_t VALIDATION_WEIGHT_BK383{147};
+inline constexpr int64_t VALIDATION_WEIGHT_BK511{195};
+
+// Validation weight per OP_CHECKSHRINCS* check of a non-empty signature against
+// a SHRINCS key (bip-checkshrincs), by its first (indicator) byte: a stateless
+// signature (SHRINCS_STATELESS_INDICATOR) or anything else, a stateful one. Set
+// from benchmarks against BIP340's 50. Keys of other sizes cost none. A SHRINCS
+// signature is at least 548 bytes and cannot be copied, so a valid one always
+// brings more budget than it costs.
+inline constexpr uint8_t SHRINCS_STATELESS_INDICATOR{255};
+inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATEFUL{75};
+inline constexpr int64_t VALIDATION_WEIGHT_SHRINCS_STATELESS{750};
+
+// Size of a SHRINCS public key in tapscript (bip-checkshrincs). OP_CHECKSHRINCS* treat keys of
+// other non-zero sizes as unknown types, as OP_CHECKSIG* does.
+inline constexpr size_t SHRINCS_TAPSCRIPT_PUBKEY_SIZE{48};
+
+// In tapscript, a public key of this size never verifies in OP_CHECKSIG* and OP_CHECKSHRINCS*
+// (bip-tripwire): an empty signature fails the check as usual and any other fails the script.
+inline constexpr size_t DEAD_KEY_SIZE{2};
+
+// bip-tripwire: OP_TRIPSIG and OP_TRIPSHRINCS leave TRIPWIRE_DEAD_KEY in place of a tripped key.
+inline constexpr std::array<unsigned char, DEAD_KEY_SIZE> TRIPWIRE_DEAD_KEY{0xde, 0xad};
+
 // How much weight budget is added to the witness size (Tapscript only, see BIP 342).
 inline constexpr int64_t VALIDATION_WEIGHT_OFFSET{50};
 
@@ -214,6 +241,15 @@ enum opcodetype
 
     // Opcode added by BIP 342 (Tapscript)
     OP_CHECKSIGADD = 0xba,
+
+    // bip-checkshrincs (tapscript only), redefined from OP_SUCCESS210-212
+    OP_CHECKSHRINCS = 0xd2,
+    OP_CHECKSHRINCSVERIFY = 0xd3,
+    OP_CHECKSHRINCSADD = 0xd4,
+
+    // bip-tripwire (tapscript only), redefined from OP_SUCCESS213-214
+    OP_TRIPSIG = 0xd5,
+    OP_TRIPSHRINCS = 0xd6,
 
     OP_INVALIDOPCODE = 0xff,
 };
