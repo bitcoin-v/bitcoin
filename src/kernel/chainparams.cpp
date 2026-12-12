@@ -92,6 +92,9 @@ void CChainParams::ApplyDeploymentOptions(const DeploymentOptions& opts)
         case Consensus::BuriedDeployment::DEPLOYMENT_CSV:
             consensus.CSVHeight = int{height};
             break;
+        case Consensus::BuriedDeployment::DEPLOYMENT_P2MR:
+            consensus.P2MRHeight = int{height};
+            break;
         }
     }
 
@@ -135,6 +138,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].period = 2016;
+
 
         ApplyDeploymentOptions(opts.dep_opts);
 
@@ -266,6 +276,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].period = 2016;
+
 
         ApplyDeploymentOptions(opts.dep_opts);
 
@@ -374,6 +391,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1512; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].period = 2016;
+
 
         ApplyDeploymentOptions(opts.dep_opts);
 
@@ -526,6 +550,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].period = 2016;
+
 
         ApplyDeploymentOptions(options.dep_opts);
 
@@ -599,6 +630,7 @@ public:
         consensus.BIP66Height = 1;  // Always active unless overridden
         consensus.CSVHeight = 1;    // Always active unless overridden
         consensus.SegwitHeight = 0; // Always active unless overridden
+        consensus.P2MRHeight = 1;   // Always active unless overridden
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 24 * 60 * 60; // one day
@@ -613,6 +645,13 @@ public:
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0; // No activation delay
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 108; // 75%
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 144; // Faster than normal for regtest (144 instead of 2016)
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].bit = 3;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].threshold = 108;
+        consensus.vDeployments[Consensus::DEPLOYMENT_BKCURVES].period = 144;
+
 
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
