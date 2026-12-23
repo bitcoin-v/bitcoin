@@ -112,7 +112,7 @@ public:
     /** Whether this represent multiple public keys at different positions. */
     virtual bool IsRange() const = 0;
 
-    /** Get the size of the generated public key(s) in bytes (33 or 65). */
+    /** Get the size of the generated public key(s) in bytes (32, 33, or 65). */
     virtual size_t GetSize() const = 0;
 
     enum class StringType {
@@ -139,7 +139,11 @@ public:
     /** Derive a private key, if private data is available in arg and put it into out. */
     virtual void GetPrivKey(int pos, const SigningProvider& arg, FlatSigningProvider& out) const = 0;
 
-    /** Whether private data for this provider is available in arg. */
+    /** Whether all private keys for this provider are available in arg.
+     *  For musig(), returns false if only a subset of participants have private
+     *  keys; check the signing provider populated by ParsePubkey() or
+     *  ToPrivateString() to detect whether any private key is present.
+     */
     virtual bool HavePrivateKeys(const SigningProvider& arg) const;
 
     /** Return the non-extended public key for this PubkeyProvider, if it has one. */
@@ -171,10 +175,13 @@ protected:
 /** Parse a key expression using P2TR key rules
  *  - compressed, x-only, extended and musig() key expressions are accepted
  *  - uncompressed keys are rejected
- *  - WIF private keys are serialized as x-only
+ *  - top-level WIF private keys are serialized as x-only (WIF keys inside
+ *    musig() are serialized as compressed)
+ *  - multipath key expressions return one provider per path branch
  *
- *  Any private keys in the expression are added to `out`.
- *  If parsing fails, `error` is set and an empty vector is returned.
+ *  On success, any private keys in the expression are added to `out`.
+ *  If parsing fails, `out` is left unmodified, `error` is set, and an empty
+ *  vector is returned.
  */
 std::vector<std::unique_ptr<PubkeyProvider>> ParsePubkey(std::string_view key_expression, FlatSigningProvider& out, std::string& error);
 
