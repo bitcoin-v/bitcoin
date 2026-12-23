@@ -36,6 +36,44 @@ using common::TransactionErrorString;
 using node::TransactionError;
 
 namespace wallet {
+static constexpr auto DEPRECATED_REPLACEABLE_MSG{
+    "Deprecated \"replaceable\" argument passed. Run with -deprecatedrpc=bip125 startup option to use it."
+};
+
+static std::optional<bool> ParseDeprecatedReplaceableParam(const CWallet& wallet, const UniValue& param)
+{
+    if (param.isNull()) return std::nullopt;
+    if (!wallet.chain().rpcEnableDeprecated("bip125")) {
+        throw JSONRPCError(RPC_METHOD_DEPRECATED, DEPRECATED_REPLACEABLE_MSG);
+    }
+    return param.get_bool();
+}
+
+static std::optional<bool> ParseDeprecatedReplaceableOption(const CWallet& wallet, const UniValue& options)
+{
+    if (!options.exists("replaceable")) return std::nullopt;
+    if (!wallet.chain().rpcEnableDeprecated("bip125")) {
+        throw JSONRPCError(RPC_METHOD_DEPRECATED, DEPRECATED_REPLACEABLE_MSG);
+    }
+    const UniValue& replaceable_arg{options["replaceable"]};
+    if (replaceable_arg.isNull()) return std::nullopt;
+    return replaceable_arg.get_bool();
+}
+
+static std::optional<bool> ParseConstructTxReplaceableOption(const CWallet& wallet, const UniValue& options)
+{
+    // Leave std::nullopt when omitted under the default (m_signal_rbf == true) so
+    // ConstructTransaction defaults to MAX_BIP125_RBF_SEQUENCE without rejecting
+    // explicit non-RBF input sequence numbers.
+    if (const std::optional<bool> rbf{ParseDeprecatedReplaceableOption(wallet, options)}) {
+        return rbf;
+    }
+    if (!wallet.m_signal_rbf) {
+        return false;
+    }
+    return std::nullopt;
+}
+
 std::vector<CRecipient> CreateRecipients(const std::vector<std::pair<CTxDestination, CAmount>>& outputs, const std::set<int>& subtract_fee_outputs)
 {
     std::vector<CRecipient> recipients;
@@ -264,7 +302,7 @@ RPCMethod sendtoaddress()
                                          "transaction, just kept in your wallet."},
                     {"subtractfeefromamount", RPCArg::Type::BOOL, RPCArg::Default{false}, "The fee will be deducted from the amount being sent.\n"
                                          "The recipient will receive less bitcoins than you enter in the amount field."},
-                    {"replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "Signal that this transaction can be replaced by a transaction (BIP 125)"},
+                    {"replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "(DEPRECATED) Signal that this transaction can be replaced by a transaction (BIP 125)"},
                     {"conf_target", RPCArg::Type::NUM, RPCArg::DefaultHint{"wallet -txconfirmtarget"}, "Confirmation target in blocks"},
                     {"estimate_mode", RPCArg::Type::STR, RPCArg::Default{"unset"}, "The fee estimate mode, must be one of (case insensitive):\n"
                       + FeeModesDetail(std::string("economical mode is used if the transaction is replaceable;\notherwise, conservative mode is used"))},
@@ -289,14 +327,14 @@ RPCMethod sendtoaddress()
                     "\nSend 0.1 BTC\n"
                     + HelpExampleCli("sendtoaddress", "\"" + EXAMPLE_ADDRESS[0] + "\" 0.1") +
                     "\nSend 0.1 BTC with a confirmation target of 6 blocks in economical fee estimate mode using positional arguments\n"
-                    + HelpExampleCli("sendtoaddress", "\"" + EXAMPLE_ADDRESS[0] + "\" 0.1 \"donation\" \"sean's outpost\" false true 6 economical") +
-                    "\nSend 0.1 BTC with a fee rate of 1.1 " + CURRENCY_ATOM + "/vB, subtract fee from amount, BIP125-replaceable, using positional arguments\n"
-                    + HelpExampleCli("sendtoaddress", "\"" + EXAMPLE_ADDRESS[0] + "\" 0.1 \"drinks\" \"room77\" true true null \"unset\" null 1.1") +
+                    + HelpExampleCli("sendtoaddress", "\"" + EXAMPLE_ADDRESS[0] + "\" 0.1 \"donation\" \"sean's outpost\" false null 6 economical") +
+                    "\nSend 0.1 BTC with a fee rate of 1.1 " + CURRENCY_ATOM + "/vB, subtract fee from amount, using positional arguments\n"
+                    + HelpExampleCli("sendtoaddress", "\"" + EXAMPLE_ADDRESS[0] + "\" 0.1 \"drinks\" \"room77\" true null null \"unset\" null 1.1") +
                     "\nSend 0.2 BTC with a confirmation target of 6 blocks in economical fee estimate mode using named arguments\n"
                     + HelpExampleCli("-named sendtoaddress", "address=\"" + EXAMPLE_ADDRESS[0] + "\" amount=0.2 conf_target=6 estimate_mode=\"economical\"") +
                     "\nSend 0.5 BTC with a fee rate of 25 " + CURRENCY_ATOM + "/vB using named arguments\n"
                     + HelpExampleCli("-named sendtoaddress", "address=\"" + EXAMPLE_ADDRESS[0] + "\" amount=0.5 fee_rate=25")
-                    + HelpExampleCli("-named sendtoaddress", "address=\"" + EXAMPLE_ADDRESS[0] + "\" amount=0.5 fee_rate=25 subtractfeefromamount=false replaceable=true avoid_reuse=true comment=\"2 pizzas\" comment_to=\"jeremy\" verbose=true")
+                    + HelpExampleCli("-named sendtoaddress", "address=\"" + EXAMPLE_ADDRESS[0] + "\" amount=0.5 fee_rate=25 subtractfeefromamount=false avoid_reuse=true comment=\"2 pizzas\" comment_to=\"jeremy\" verbose=true")
                 },
         [](const RPCMethod& self, const JSONRPCRequest& request) -> UniValue
 {
@@ -318,8 +356,8 @@ RPCMethod sendtoaddress()
         comment_to = request.params[3].get_str();
 
     CCoinControl coin_control;
-    if (!request.params[5].isNull()) {
-        coin_control.m_signal_bip125_rbf = request.params[5].get_bool();
+    if (const std::optional<bool> rbf{ParseDeprecatedReplaceableParam(*pwallet, request.params[5])}) {
+        coin_control.m_signal_bip125_rbf = *rbf;
     }
 
     coin_control.m_avoid_address_reuse = GetAvoidReuseFlag(*pwallet, request.params[8]);
@@ -374,7 +412,7 @@ RPCMethod sendmany()
                             {"address", RPCArg::Type::STR, RPCArg::Optional::OMITTED, "Subtract fee from this address"},
                         },
                     },
-                    {"replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "Signal that this transaction can be replaced by a transaction (BIP 125)"},
+                    {"replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "(DEPRECATED) Signal that this transaction can be replaced by a transaction (BIP 125)"},
                     {"conf_target", RPCArg::Type::NUM, RPCArg::DefaultHint{"wallet -txconfirmtarget"}, "Confirmation target in blocks"},
                     {"estimate_mode", RPCArg::Type::STR, RPCArg::Default{"unset"}, "The fee estimate mode, must be one of (case insensitive):\n"
                       + FeeModesDetail(std::string("economical mode is used if the transaction is replaceable;\notherwise, conservative mode is used"))},
@@ -426,8 +464,8 @@ RPCMethod sendmany()
         comment = request.params[3].get_str();
 
     CCoinControl coin_control;
-    if (!request.params[5].isNull()) {
-        coin_control.m_signal_bip125_rbf = request.params[5].get_bool();
+    if (const std::optional<bool> rbf{ParseDeprecatedReplaceableParam(*pwallet, request.params[5])}) {
+        coin_control.m_signal_bip125_rbf = *rbf;
     }
 
     SetFeeEstimateMode(*pwallet, coin_control, /*conf_target=*/request.params[6], /*estimate_mode=*/request.params[7], /*fee_rate=*/request.params[8], /*override_min_fee=*/false);
@@ -451,7 +489,7 @@ static std::vector<RPCArg> FundTxDoc(bool solving_data = true)
         {"estimate_mode", RPCArg::Type::STR, RPCArg::Default{"unset"}, "The fee estimate mode, must be one of (case insensitive):\n"
           + FeeModesDetail(std::string("economical mode is used if the transaction is replaceable;\notherwise, conservative mode is used")), RPCArgOptions{.also_positional = true}},
         {
-            "replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "Marks this transaction as BIP125-replaceable.\n"
+            "replaceable", RPCArg::Type::BOOL, RPCArg::DefaultHint{"wallet default"}, "(DEPRECATED) Marks this transaction as BIP125-replaceable.\n"
             "Allows this transaction to be replaced by a transaction with higher fees"
         },
     };
@@ -585,8 +623,8 @@ CreatedTransactionResult FundTransaction(CWallet& wallet, const CMutableTransact
             coinControl.fOverrideFeeRate = true;
         }
 
-        if (options.exists("replaceable")) {
-            coinControl.m_signal_bip125_rbf = options["replaceable"].get_bool();
+        if (const std::optional<bool> rbf{ParseDeprecatedReplaceableOption(wallet, options)}) {
+            coinControl.m_signal_bip125_rbf = *rbf;
         }
 
         if (options.exists("minconf")) {
@@ -1000,8 +1038,8 @@ static RPCMethod bumpfee_helper(std::string method_name)
                              "\nSpecify a fee rate in " + CURRENCY_ATOM + "/vB instead of relying on the built-in fee estimator.\n"
                              "Must be at least " + incremental_fee + " higher than the current transaction fee rate.\n"
                              "WARNING: before version 0.21, fee_rate was in " + CURRENCY_UNIT + "/kvB. As of 0.21, fee_rate is in " + CURRENCY_ATOM + "/vB.\n"},
-                    {"replaceable", RPCArg::Type::BOOL, RPCArg::Default{true},
-                             "Whether the new transaction should be\n"
+                    {"replaceable", RPCArg::Type::BOOL, RPCArg::Default{DEFAULT_WALLET_RBF},
+                             "(DEPRECATED) Whether the new transaction should be\n"
                              "marked bip-125 replaceable. If true, the sequence numbers in the transaction will\n"
                              "be set to 0xfffffffd. If false, any input sequence numbers in the\n"
                              "transaction will be set to 0xfffffffe\n"
@@ -1057,7 +1095,7 @@ static RPCMethod bumpfee_helper(std::string method_name)
 
     CCoinControl coin_control;
     // optional parameters
-    coin_control.m_signal_bip125_rbf = true;
+    coin_control.m_signal_bip125_rbf = DEFAULT_WALLET_RBF;
     std::vector<CTxOut> outputs;
 
     std::optional<uint32_t> original_change_index;
@@ -1089,8 +1127,8 @@ static RPCMethod bumpfee_helper(std::string method_name)
 
         auto conf_target = options.exists("confTarget") ? options["confTarget"] : options["conf_target"];
 
-        if (options.exists("replaceable")) {
-            coin_control.m_signal_bip125_rbf = options["replaceable"].get_bool();
+        if (const std::optional<bool> rbf{ParseDeprecatedReplaceableOption(*pwallet, options)}) {
+            coin_control.m_signal_bip125_rbf = *rbf;
         }
         SetFeeEstimateMode(*pwallet, coin_control, conf_target, options["estimate_mode"], options["fee_rate"], /*override_min_fee=*/false);
 
@@ -1287,7 +1325,7 @@ RPCMethod send()
             PreventOutdatedOptions(options);
 
 
-            bool rbf{options.exists("replaceable") ? options["replaceable"].get_bool() : pwallet->m_signal_rbf};
+            const std::optional<bool> rbf{ParseConstructTxReplaceableOption(*pwallet, options)};
             UniValue outputs(UniValue::VOBJ);
             outputs = NormalizeOutputs(request.params[0]);
             std::vector<CRecipient> recipients = CreateRecipients(
@@ -1418,6 +1456,7 @@ RPCMethod sendall()
                 },
                 /*fAllowNull=*/true, /*fStrict=*/true);
             CheckDeprecatedWatchonlyOption(*pwallet, options, "include_watching");
+            const std::optional<bool> rbf{ParseConstructTxReplaceableOption(*pwallet, options)};
             InterpretFeeEstimationInstructions(/*conf_target=*/request.params[1], /*estimate_mode=*/request.params[2], /*fee_rate=*/request.params[3], options);
 
 
@@ -1472,8 +1511,6 @@ RPCMethod sendall()
             } else {
                 coin_control.m_max_tx_weight = MAX_STANDARD_TX_WEIGHT;
             }
-
-            const bool rbf{options.exists("replaceable") ? options["replaceable"].get_bool() : pwallet->m_signal_rbf};
 
             auto [fee_rate, fee_reason, returned_target] = GetMinimumFeeRate(*pwallet, coin_control);
             // Do not, ever, assume that it's fine to change the fee rate if the user has explicitly
@@ -1538,7 +1575,7 @@ RPCMethod sendall()
                     if (output.depth == 0 && coin_control.m_version == TRUC_VERSION) {
                         coin_control.m_max_tx_weight = TRUC_CHILD_MAX_WEIGHT;
                     }
-                    CTxIn input(output.outpoint.hash, output.outpoint.n, CScript(), rbf ? MAX_BIP125_RBF_SEQUENCE : CTxIn::MAX_SEQUENCE_NONFINAL);
+                    CTxIn input(output.outpoint.hash, output.outpoint.n, CScript(), rbf.value_or(pwallet->m_signal_rbf) ? MAX_BIP125_RBF_SEQUENCE : CTxIn::MAX_SEQUENCE_NONFINAL);
                     rawTx.vin.push_back(input);
                     total_input_value += output.txout.nValue;
                 }
@@ -1810,8 +1847,7 @@ RPCMethod walletcreatefundedpsbt()
     CCoinControl coin_control;
     coin_control.m_version = self.Arg<uint32_t>("version");
 
-    const UniValue &replaceable_arg = options["replaceable"];
-    const bool rbf{replaceable_arg.isNull() ? wallet.m_signal_rbf : replaceable_arg.get_bool()};
+    const std::optional<bool> rbf{ParseConstructTxReplaceableOption(wallet, options)};
     CMutableTransaction rawTx = ConstructTransaction(request.params[0], request.params[1], request.params[2], rbf, coin_control.m_version);
     UniValue outputs(UniValue::VOBJ);
     outputs = NormalizeOutputs(request.params[1]);

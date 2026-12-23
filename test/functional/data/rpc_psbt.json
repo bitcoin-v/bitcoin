@@ -217,11 +217,13 @@
             "inputs" : [
                 {
                     "txid":"75ddabb27b8845f5247975c8a5ba7c6f336c4570708ebe230caf6db5217ae858",
-                    "vout":0
+                    "vout":0,
+                    "sequence": 4294967295
                 },
                 {
                     "txid":"1dea7cd05979072a3578cab271c02244ea8a090bbb46aa680a65ecd027048d83",
-                    "vout":1
+                    "vout":1,
+                    "sequence": 4294967295
                 }
             ],
             "outputs" : [
