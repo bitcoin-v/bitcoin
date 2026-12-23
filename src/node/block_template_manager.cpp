@@ -4,6 +4,7 @@
 
 #include <node/block_template_manager.h>
 
+#include <arith_uint256.h>
 #include <chain.h>
 #include <consensus/amount.h>
 #include <consensus/params.h>
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <compare>
 #include <condition_variable>
+#include <cstdint>
 #include <numeric>
 #include <utility>
 #include <vector>
@@ -110,6 +112,9 @@ std::unique_ptr<CBlockTemplate> BlockTemplateManager::WaitAndCreateNewBlock(
     const BlockCreateOptions& create_options,
     bool& interrupt_wait)
 {
+    Assume(wait_options.timeout >= 0ms); // No internal callers should use a negative or NaN timeout
+    const MillisecondsDouble timeout{wait_options.timeout >= 0ms ? wait_options.timeout : 0ms};
+
     // Delay calculating the current template fees, just in case a new block
     // comes in before the next tick.
     CAmount current_fees = -1;
@@ -117,9 +122,9 @@ std::unique_ptr<CBlockTemplate> BlockTemplateManager::WaitAndCreateNewBlock(
     // Alternate waiting for a new tip and checking if fees have risen.
     // The latter check is expensive so we only run it once per second.
     auto now{SteadyClock::now()};
-    const auto deadline = now + wait_options.timeout;
+    const auto deadline = now + timeout;
     const MillisecondsDouble tick{1000};
-    const bool allow_min_difficulty{m_chainman.GetParams().GetConsensus().fPowAllowMinDifficultyBlocks};
+    const Consensus::Params& consensus{m_chainman.GetParams().GetConsensus()};
 
     do {
         bool tip_changed{false};
@@ -148,12 +153,21 @@ std::unique_ptr<CBlockTemplate> BlockTemplateManager::WaitAndCreateNewBlock(
         // Must release m_tip_block_mutex before locking cs_main, to avoid deadlocks.
         LOCK(::cs_main);
 
-        // The difficulty rule requires a block timestamp strictly more
-        // than 20 minutes after the tip.
-        if (!tip_changed && allow_min_difficulty) {
-            const NodeClock::time_point tip_time{std::chrono::seconds{m_chainman.ActiveChain().Tip()->GetBlockTime()}};
-            if (NodeClock::now() >= tip_time + 20min + 1s) {
-                tip_changed = true;
+        // On networks with the testnet 20-minute minimum difficulty rule,
+        // return a new template once node time crosses strictly more than
+        // 2*nPowTargetSpacing past the tip, unless the current template already
+        // covers that state or the next block is at a difficulty adjustment
+        // boundary where the rule does not apply.
+        if (!tip_changed && consensus.fPowAllowMinDifficultyBlocks) {
+            const CBlockIndex* tip{Assert(m_chainman.ActiveChain().Tip())};
+            if ((tip->nHeight + 1) % consensus.DifficultyAdjustmentInterval() != 0) {
+                const NodeSeconds tip_time{tip->Time()};
+                const auto min_diff_spacing{std::chrono::seconds{consensus.nPowTargetSpacing * 2}};
+                const uint32_t min_diff_bits{UintToArith256(consensus.powLimit).GetCompact()};
+                if ((block_template.block.nBits != min_diff_bits || block_template.block.Time() <= tip_time + min_diff_spacing) &&
+                    NodeClock::now() >= tip_time + min_diff_spacing + 1s) {
+                    tip_changed = true;
+                }
             }
         }
 
@@ -230,8 +244,8 @@ std::optional<BlockRef> BlockTemplateManager::WaitTipChanged(const uint256& curr
 
 std::optional<BlockRef> BlockTemplateManager::WaitTipChanged(const uint256& current_tip, MillisecondsDouble& timeout, bool& interrupt)
 {
-    Assume(timeout >= 0ms); // No internal callers should use a negative timeout
-    if (timeout < 0ms) timeout = 0ms;
+    Assume(timeout >= 0ms); // No internal callers should use a negative or NaN timeout
+    if (!(timeout >= 0ms)) timeout = 0ms;
     if (timeout > std::chrono::years{100}) timeout = std::chrono::years{100}; // Upper bound to avoid UB in std::chrono
     auto deadline{std::chrono::steady_clock::now() + timeout};
     {
