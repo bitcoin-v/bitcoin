@@ -5,7 +5,8 @@
 export LC_ALL=C.UTF-8
 set -o errexit -o pipefail
 
-source contrib/shell/git-utils.bash
+# shellcheck source=contrib/shell/git-utils.bash
+source "$(dirname "${BASH_SOURCE[0]}")/../../shell/git-utils.bash"
 
 ################
 # Required non-builtin commands should be invocable
