@@ -24,6 +24,8 @@ from test_framework.wallet_util import (
     generate_keypair,
 )
 
+TPRV_KEY_RE = re.compile(r"[(,\]]tprv")
+
 
 class ListDescriptorsTest(BitcoinTestFramework):
     def set_test_params(self):
@@ -39,21 +41,22 @@ class ListDescriptorsTest(BitcoinTestFramework):
         encrypted_wallet = self.nodes[0].get_wallet_rpc("encrypted")
         self.log.info("- With private=false, Works when locked.")
         encrypted_locked_output = encrypted_wallet.listdescriptors()
-        assert all(not re.search(r"[(,\]]tprv", d["desc"]) for d in encrypted_locked_output["descriptors"])
+        public_descs = [d["desc"] for d in encrypted_locked_output["descriptors"]]
+        assert_equal(len(public_descs), 8)
+        assert all(not TPRV_KEY_RE.search(d) for d in public_descs)
         self.log.info("- With private=false, output is equivalent when locked and unlocked.")
         with WalletUnlock(encrypted_wallet, self.default_wallet_pass):
             encrypted_unlocked_output = encrypted_wallet.listdescriptors()
             assert_equal(encrypted_locked_output, encrypted_unlocked_output)
-            assert all(not re.search(r"[(,\]]tprv", d["desc"]) for d in encrypted_unlocked_output["descriptors"])
 
         self.log.info('- With private=true, errors when the wallet is locked.')
         assert_raises_rpc_error(-13, 'Please enter the wallet passphrase with walletpassphrase first.', encrypted_wallet.listdescriptors, True)
         self.log.info("- With private=true, works when unlocked and matches the public descriptors.")
         with WalletUnlock(encrypted_wallet, self.default_wallet_pass):
             private_output = encrypted_wallet.listdescriptors(True)
-        public_descs = [d["desc"] for d in encrypted_locked_output["descriptors"]]
         private_descs = [d["desc"] for d in private_output["descriptors"]]
-        assert all("tprv" in d for d in private_descs)
+        assert_equal(len(private_descs), len(public_descs))
+        assert all(TPRV_KEY_RE.search(d) for d in private_descs)
         assert_equal([self.nodes[0].deriveaddresses(d, [0, 2]) for d in private_descs],
                      [self.nodes[0].deriveaddresses(d, [0, 2]) for d in public_descs])
         encrypted_wallet.unloadwallet()
