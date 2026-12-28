@@ -23,6 +23,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/libexec/prelude.bash"
 
 check_tools cat mkdir git guix
 
+if [ -z "$JOBS" ]; then
+    check_tools nproc
+fi
+
 ################
 # Required env vars should be non-empty
 ################
