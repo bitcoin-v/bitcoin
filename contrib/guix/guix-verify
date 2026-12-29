@@ -21,7 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/libexec/prelude.bash"
 # Required non-builtin commands should be invokable
 ################
 
-check_tools cat diff gpg
+check_tools cat diff gpg comm sort wc
 
 ################
 # Required env vars should be non-empty
