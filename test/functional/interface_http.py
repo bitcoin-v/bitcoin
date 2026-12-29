@@ -8,6 +8,7 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.netutil import HTTPConnection, NETWORK_ERRORS
 from test_framework.util import (
     assert_equal,
+    assert_greater_than_or_equal,
     assert_raises,
     mine_large_block,
     str_to_b64str,
@@ -151,6 +152,7 @@ class HTTPBasicsTest (BitcoinTestFramework):
         self.check_pipelining(with_invalid_second_request=True)
         self.check_chunked_transfer()
         self.check_idle_timeout()
+        self.check_trickled_request_timeout()
         self.check_server_busy_idle_timeout()
         self.check_auth_required()
         self.check_wrong_credentials()
@@ -442,6 +444,88 @@ class HTTPBasicsTest (BitcoinTestFramework):
 
         # Still open
         assert not conn.sock_closed()
+
+
+    def check_trickled_request_timeout(self):
+        self.log.info("Check that -rpcservertimeout disconnects clients that never finish a request")
+
+        # A client that keeps sending resets the idle timer with every byte, so
+        # only the completion deadline can free its connection slot. Allow a
+        # single connection, so that one such client fills the server.
+        self.restart_node(0, extra_args=[f"-rpcservertimeout={RPCSERVERTIMEOUT}", "-rpcmaxconnections=1"])
+
+        # Free the slot held by the framework's last RPC, as check_connection_limit()
+        # does. The replacement doesn't open a socket until it has something to send.
+        self.node._rpc = self.node.create_new_rpc_connection(mode="AUTHPROXY")
+
+        # Take the only slot. Completing one request first makes sure the server
+        # has accepted the connection before the unfinished request starts.
+        conn = BitcoinHTTPConnection(self.node)
+        conn.post('/', '{"method": "getblockcount"}').read()
+
+        # A valid request, sent one byte at a time. At 0.1s per byte the
+        # MAX_BODY_SIZE body would take over a month to send, so it never
+        # completes during the test even under large timeout factors, while
+        # refreshing the idle timer often enough to avoid spurious idle
+        # timeouts under load.
+        slow_request_head = (
+            f"POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: {MAX_BODY_SIZE}\r\n\r\n"
+        ).encode("ascii")
+        trickle_interval = RPCSERVERTIMEOUT / 20
+        stop_trickling = threading.Event()
+
+        def trickle_request(conn):
+            # Byte 0 is sent synchronously before submitting so the server's
+            # deadline is armed immediately inside assert_debug_log.
+            for i in range(1, len(slow_request_head) + MAX_BODY_SIZE):
+                if stop_trickling.wait(trickle_interval):
+                    return "stopped"
+                byte = slow_request_head[i:i + 1] if i < len(slow_request_head) else b"x"
+                try:
+                    conn.send_raw(byte)
+                except NETWORK_ERRORS:
+                    # The server disconnected mid-write.
+                    return "errors"
+            return "completed"
+
+        with (
+            self.node.assert_debug_log(["took too long to send a complete request"]),
+            concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex,
+        ):
+            start = time.monotonic()
+            conn.send_raw(slow_request_head[:1])
+            future = ex.submit(trickle_request, conn)
+            try:
+                # The server is full, so a new client waits in the kernel's accept queue.
+                # It only gets served if the trickling doesn't push the deadline back,
+                # because the request takes far longer to send than the client waits.
+                # There is no upper bound on the wait, as in expect_timeout(). The
+                # socket's default timeout, rpc_timeout, catches a server that never
+                # frees the slot. The log check keeps this from passing on an idle
+                # timeout instead.
+                waiting_conn = BitcoinHTTPConnection(self.node)
+                waiting_conn.post_raw('/', '{"method": "getblockcount"}')
+                response = waiting_conn.recv_raw()
+                duration = time.monotonic() - start
+                assert response.startswith(b"HTTP/1.1 200 OK")
+
+                # The slot isn't freed before the deadline. `start` is taken before the
+                # first byte goes out, so the server can't have waited longer than this.
+                assert_greater_than_or_equal(duration, RPCSERVERTIMEOUT)
+            finally:
+                # Stop the trickling even if an assertion failed, so leaving the
+                # executor doesn't wait for the whole request to be sent.
+                stop_trickling.set()
+
+            # The trickling client never got to finish its request.
+            assert future.result(timeout=5) != "completed"
+
+        # The server dropped the trickling client at the deadline.
+        assert conn.sock_closed()
+
+        # Close the waiting connection for clean up, so the next restart's stop
+        # RPC doesn't wait for its idle timeout.
+        waiting_conn.close_sock()
 
 
     def check_server_busy_idle_timeout(self):
