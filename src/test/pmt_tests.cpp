@@ -64,11 +64,14 @@ BOOST_AUTO_TEST_CASE(pmt_test1)
             // build random subset of txid's
             std::vector<bool> vMatch(nTx, false);
             std::vector<Txid> vMatchTxid1;
+            std::vector<unsigned int> vMatchIndex1;
             for (unsigned int j=0; j<nTx; j++) {
                 bool fInclude = m_rng.randbits(att / 2) == 0;
                 vMatch[j] = fInclude;
-                if (fInclude)
+                if (fInclude) {
                     vMatchTxid1.push_back(vTxid[j]);
+                    vMatchIndex1.push_back(j);
+                }
             }
 
             // build the partial merkle tree
@@ -95,8 +98,9 @@ BOOST_AUTO_TEST_CASE(pmt_test1)
             BOOST_CHECK(merkleRoot1 == merkleRoot2);
             BOOST_CHECK(!merkleRoot2.IsNull());
 
-            // check that it contains the matched transactions (in the same order!)
+            // check that it contains the matched transactions and indexes (in the same order!)
             BOOST_CHECK(vMatchTxid1 == vMatchTxid2);
+            BOOST_CHECK(vMatchIndex1 == vIndex);
 
             // check that random bit flips break the authentication
             for (int j=0; j<4; j++) {
@@ -105,6 +109,7 @@ BOOST_AUTO_TEST_CASE(pmt_test1)
                 std::vector<Txid> vMatchTxid3;
                 uint256 merkleRoot3 = pmt3.ExtractMatches(vMatchTxid3, vIndex);
                 BOOST_CHECK(merkleRoot3 != merkleRoot1);
+                BOOST_CHECK_EQUAL(vIndex.size(), vMatchTxid3.size());
             }
         }
     }
@@ -123,8 +128,10 @@ BOOST_AUTO_TEST_CASE(pmt_malleability)
     std::vector<bool> vMatch = {false, false, false, false, false, false, false, false, false, true, true, false};
 
     CPartialMerkleTree tree(vTxid, vMatch);
-    std::vector<unsigned int> vIndex;
+    std::vector<unsigned int> vIndex{0};
     BOOST_CHECK(tree.ExtractMatches(vTxid, vIndex).IsNull());
+    BOOST_CHECK(vTxid.empty());
+    BOOST_CHECK(vIndex.empty());
 }
 
 BOOST_AUTO_TEST_CASE(pmt_malformed)
@@ -137,9 +144,13 @@ BOOST_AUTO_TEST_CASE(pmt_malformed)
         ss << tx_count << hashes << bits;
         CPartialMerkleTree tree;
         ss >> tree;
-        std::vector<Txid> matches;
-        std::vector<unsigned int> indexes;
-        return tree.ExtractMatches(matches, indexes);
+        // Pre-populate outputs with stale entries to verify all tested paths leave both empty.
+        std::vector<Txid> matches{Txid::FromUint256(uint256::ONE)};
+        std::vector<unsigned int> indexes{0};
+        const uint256 root{tree.ExtractMatches(matches, indexes)};
+        BOOST_CHECK(matches.empty());
+        BOOST_CHECK(indexes.empty());
+        return root;
     }};
 
     // The transaction count is limited to MAX_BLOCK_WEIGHT / MIN_TRANSACTION_WEIGHT.
@@ -154,15 +165,18 @@ BOOST_AUTO_TEST_CASE(pmt_malformed)
     BOOST_CHECK(extract(1, 2, {0x00}).IsNull());
     BOOST_CHECK(extract(9, 9, {0xff}).IsNull());
     // Traversal runs out of hashes: the root is a parent of a match, so both of its
-    // leaves need a hash, but only one is provided.
+    // leaves need a hash, but only one is provided (with the first leaf unmatched or matched).
     BOOST_CHECK(extract(2, 1, {0x01}).IsNull());
+    BOOST_CHECK(extract(2, 1, {0x03}).IsNull());
     // Traversal runs out of bits: eight bits reach the third leaf but not the fourth.
     BOOST_CHECK(extract(16, 8, {0xff}).IsNull());
     // Not all bits are consumed: a second byte of bits is more than padding.
     BOOST_CHECK(extract(1, 1, {0x00, 0x00}).IsNull());
+    BOOST_CHECK(extract(1, 1, {0x01, 0x00}).IsNull());
     // Not all hashes are consumed: the root is not a parent of a match, so only its
-    // own hash is used.
+    // own hash is used (or a matched left leaf leaves the trailing hash unused).
     BOOST_CHECK(extract(2, 2, {0x00}).IsNull());
+    BOOST_CHECK(extract(4, 4, {0x07}).IsNull());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
