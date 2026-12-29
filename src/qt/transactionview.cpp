@@ -32,6 +32,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPoint>
 #include <QScrollBar>
 #include <QSettings>
@@ -169,6 +170,9 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     GUIUtil::ExceptionSafeConnect(bumpFeeAction, &QAction::triggered, this, &TransactionView::bumpFee);
     bumpFeeAction->setObjectName("bumpFeeAction");
     abandonAction = contextMenu->addAction(tr("A&bandon transaction"), this, &TransactionView::abandonTx);
+    m_rebroadcast_action = contextMenu->addAction(tr("Rebr&oadcast transaction"));
+    GUIUtil::ExceptionSafeConnect(m_rebroadcast_action, &QAction::triggered, this, &TransactionView::rebroadcastTx);
+    m_rebroadcast_action->setObjectName("rebroadcastAction");
     contextMenu->addAction(tr("&Edit address label"), this, &TransactionView::editLabel);
 
     connect(dateWidget, qOverload<int>(&QComboBox::activated), this, &TransactionView::chooseDate);
@@ -372,6 +376,7 @@ void TransactionView::contextualMenu(const QPoint &point)
     bumpFeeAction->setEnabled(model->wallet().transactionCanBeBumped(hash));
     copyAddressAction->setEnabled(GUIUtil::hasEntryData(transactionView, 0, TransactionTableModel::AddressRole));
     copyLabelAction->setEnabled(GUIUtil::hasEntryData(transactionView, 0, TransactionTableModel::LabelRole));
+    m_rebroadcast_action->setEnabled(model->wallet().transactionCanBeBroadcast(hash));
 
     if (index.isValid()) {
         GUIUtil::PopupMenu(contextMenu, transactionView->viewport()->mapToGlobal(point));
@@ -390,6 +395,43 @@ void TransactionView::abandonTx()
 
     // Abandon the wallet transaction over the walletModel
     model->wallet().abandonTransaction(hash);
+}
+
+void TransactionView::rebroadcastTx([[maybe_unused]] bool checked)
+{
+    if (!model || !transactionView || !transactionView->selectionModel()) return;
+    QModelIndexList selection = transactionView->selectionModel()->selectedRows(0);
+    if (selection.empty()) return;
+
+    // get the hash from the TxHashRole (QVariant / QString)
+    QString hashQStr = selection.at(0).data(TransactionTableModel::TxHashRole).toString();
+    std::optional<Txid> hash = Txid::FromHex(hashQStr.toStdString());
+    if (!hash) return;
+
+    QMessageBox confirm_dialog(
+        QMessageBox::Question,
+        tr("Confirm rebroadcast"),
+        tr("Rebroadcasting this transaction may reveal that your node is involved as either a sender or receiver in the transaction.\n\nAre you sure you want to rebroadcast transaction %1?").arg(hashQStr),
+        QMessageBox::Yes | QMessageBox::Cancel,
+        this);
+    confirm_dialog.setObjectName("rebroadcastConfirmDialog");
+    confirm_dialog.setTextFormat(Qt::PlainText);
+    confirm_dialog.setDefaultButton(QMessageBox::Cancel);
+    if (confirm_dialog.exec() != QMessageBox::Yes) return;
+
+    // Rebroadcast the wallet transaction over the walletModel
+    auto rebroadcast_res = model->wallet().rebroadcastTransaction(*hash);
+    if (!rebroadcast_res) {
+        Q_EMIT message(
+            tr("Rebroadcast Failed"),
+            QString::fromStdString(rebroadcast_res.error().message.translated),
+            CClientUIInterface::MSG_ERROR);
+    } else {
+        Q_EMIT message(
+            tr("Rebroadcast Succeeded"),
+            tr("Transaction %1 rebroadcast initiated.").arg(hashQStr),
+            CClientUIInterface::MSG_INFORMATION);
+    }
 }
 
 void TransactionView::bumpFee([[maybe_unused]] bool checked)
