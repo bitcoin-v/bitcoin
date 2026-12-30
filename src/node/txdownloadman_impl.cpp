@@ -309,18 +309,32 @@ std::optional<PackageToValidate> TxDownloadManagerImpl::Find1P1CPackage(const CT
     // of an orphan, this does not exclude parent + orphan pairs that we happened to request from
     // different peers.
     const auto cpfp_candidates_same_peer{m_orphanage->GetChildrenFromSamePeer(ptx, nodeid)};
+    if (cpfp_candidates_same_peer.empty()) return std::nullopt;
+
+    const bool parent_in_mempool{m_mempool.exists(ptx->GetHash())};
 
     // These children should be sorted from newest to oldest. In the (probably uncommon) case
     // of children that replace each other, this helps us accept the highest feerate (probably the
     // most recent) one efficiently.
+    bool erased_any{false};
     for (const auto& child : cpfp_candidates_same_peer) {
         // The orphan is left in the orphanage when it enters the mempool other than through peer
         // relay (e.g. by RPC), or when a version with a different witness enters. Either way it
         // cannot enter the mempool.
         if (m_mempool.exists(child->GetHash())) {
-            m_orphanage->EraseTx(child->GetWitnessHash());
+            erased_any |= m_orphanage->EraseTx(child->GetWitnessHash());
             continue;
         }
+        // A version of the parent (with any witness, or without one) is already in the mempool,
+        // so there is nothing to CPFP. Don't evaluate this unvalidated version as part of a
+        // package: if LimitMempoolSize() at the end of AcceptPackage() removed the version in the
+        // mempool, this one would fail as "mempool full" and its wtxid (the txid, if it has no
+        // witness) would enter the reject filter. A child spending the parent is reconsidered via
+        // the orphanage work set when the parent is accepted from a peer.
+        if (parent_in_mempool) continue;
+        // Erasing an already-in-mempool child above calls LimitOrphans(), which may have evicted
+        // this peer's announcement of a remaining candidate from the snapshot.
+        if (erased_any && !m_orphanage->HaveTxFromPeer(child->GetWitnessHash(), nodeid)) continue;
         Package maybe_cpfp_package{ptx, child};
         if (!RecentRejectsReconsiderableFilter().contains(GetPackageHash(maybe_cpfp_package)) &&
             !RecentRejectsFilter().contains(child->GetHash().ToUint256())) {
